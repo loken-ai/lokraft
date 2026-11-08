@@ -33,7 +33,7 @@ The build without it is checked by the integration.
 
 ## Screenshots
 
-The 4 pictures of `docs/img` are drawn by the test suite, from fixed state in `src/screenshots.rs`.
+The pictures of `docs/img` are drawn by the test suite, from fixed state in `src/screenshots.rs`.
 They show the current layout, and no real address, path or prompt.
 
 ```sh
@@ -69,7 +69,7 @@ It needs a graphics adapter, so the integration skips it.
 | `src/image_viewer.rs` | the fullscreen picture viewer |
 | `src/dialog.rs` | the file dialogs on a worker thread |
 | `src/screenshots.rs` | the screenshot tests |
-| `docs/` | the user documentation, built into the site |
+| `docs/img/` | the screenshots of the README |
 
 ## Where it is careful
 
@@ -88,9 +88,4 @@ It needs a graphics adapter, so the integration skips it.
 
 ## Documentation
 
-The pages of `docs/` follow the rules of the family's documentation: no source path in a user page, every value read from the code.
-[dkt](https://github.com/cbonte/dkt) checks their links and their widgets:
-
-```sh
-dkt lint --enable site-annotation docs
-```
+The user documentation lives in the `loken-ai.github.io` repository, under `docs/site/03-lokraft`.
