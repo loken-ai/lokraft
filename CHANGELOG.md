@@ -4,6 +4,10 @@ All notable changes to lokraft. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+
+- enhance: list the text models that a current loken reports as completion.
+
 ## [0.2.0] - 2026-11-02
 
 ### Added

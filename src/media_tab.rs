@@ -286,7 +286,7 @@ fn render_prompt(
                     // each reply; an explicit pick is used as-is.
                     let chat_models: Vec<&str> = models
                         .iter()
-                        .filter(|m| m.has_capability("chat"))
+                        .filter(|m| m.has_capability("completion") || m.has_capability("chat"))
                         .map(|m| m.name.as_str())
                         .collect();
                     if !chat_models.is_empty() {

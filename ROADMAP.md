@@ -12,4 +12,4 @@ A row stays until its `Done when` is true.
 
 | Feature | Category | Done when | State |
 |---|---|---|---|
-| Enhance on a current loken | Models | Enhance lists the text models of a loken that reports them as `completion`, and improves a prompt with one. A test builds the model list from the capabilities loken sends. | Planned |
+| Enhance on a current loken | Models | Enhance lists the text models of a loken that reports them as `completion`, and improves a prompt with one. A test builds the model list from the capabilities loken sends. | Partial |

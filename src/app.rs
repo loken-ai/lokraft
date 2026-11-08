@@ -764,7 +764,7 @@ impl LLMGuiApp {
             .models
             .available_models
             .iter()
-            .filter(|m| m.has_capability("chat"))
+            .filter(|m| m.has_capability("completion") || m.has_capability("chat"))
             .collect();
         // Model preference order:
         // 1. the model the user picked in the Chat tab (their trusted assistant,
