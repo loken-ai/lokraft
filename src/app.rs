@@ -3034,14 +3034,14 @@ impl LLMGuiApp {
                     });
 
                     self.rt.spawn(async move {
-                        // CLI `pull` defaults to the Ollama registry —
-                        // route through pull_model_with_source for
-                        // parity with the Models-tab Pull path so
-                        // there's one code path to the server.
-                        let result = match client.pull_model_with_source(&model, "ollama").await {
-                            Ok(_) => Ok(()),
-                            Err(e) => Err(e.to_string()),
-                        };
+                        // CLI `pull` defaults to the Ollama registry.
+                        // It follows the stream as the Models tab does, so a long pull
+                        // ends when the server says so.
+                        let result =
+                            match client.pull_model_stream(&model, "ollama", |_, _| {}).await {
+                                Ok(_) => Ok(()),
+                                Err(e) => Err(e.to_string()),
+                            };
                         tasks.lock().unwrap().push(TaskResult::CLIPullModel(
                             result,
                             model_for_result,

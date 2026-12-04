@@ -270,10 +270,15 @@ impl OllamaPullRequest {
     }
 }
 
-/// Ollama pull response
+/// One frame of the `/api/pull` progress stream.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OllamaPullResponse {
+    /// Empty on a frame that carries an error alone.
+    #[serde(default)]
     pub status: String,
+    /// Why the pull failed, on its last frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1543,6 +1548,11 @@ mod device_record_tests {
         let done = serde_json::json!({ "status": "success" });
         let r: OllamaPullResponse = serde_json::from_value(done).expect("done");
         assert_eq!(r.status, "success");
+
+        // 4. an error, with or without a status.
+        let failed = serde_json::json!({ "error": "no such model" });
+        let r: OllamaPullResponse = serde_json::from_value(failed).expect("error");
+        assert_eq!(r.error.as_deref(), Some("no such model"));
     }
 
     #[test]

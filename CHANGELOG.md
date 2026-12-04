@@ -7,6 +7,9 @@ All notable changes to lokraft. The format follows [Keep a Changelog](https://ke
 ### Fixed
 
 - enhance: list the text models that a current loken reports as completion.
+- models: join a pull again when its stream is cut, without a time limit.
+- models: report a pull cut before success as failed, not as pulled.
+- terminal: follow a long pull to its end instead of failing after 10 minutes.
 
 ## [0.2.0] - 2026-11-02
 

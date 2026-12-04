@@ -306,37 +306,46 @@ impl Client {
         Ok(ListModelsResponse::from_ollama(ollama_response))
     }
 
-    /// Pull a model with explicit source (POST /api/pull)
-    pub async fn pull_model_with_source(
-        &self,
-        model_name: &str,
-        source: &str,
-    ) -> Result<OllamaPullResponse, ClientError> {
-        let url = format!("{}/api/pull", self.base_url);
-        info!("POST {} (model={}, source={})", url, model_name, source);
-        let mut request = OllamaPullRequest::new(model_name.to_string());
-        request.source = source.to_string();
-        let response = self
-            .http_client
-            .post(&url)
-            .json(&request)
-            .timeout(Duration::from_secs(600))
-            .send()
-            .await?;
-        self.handle_response(response).await
-    }
-
-    /// Pull a model, consuming the server's NDJSON progress stream
-    /// (POST /api/pull with `stream: true`). Each `{status,total,completed}`
-    /// line drives `on_progress(completed, total)`; a `{"status":"success"}`
-    /// line resolves Ok, and `{"status":"error",...}` resolves Err. Mirrors
-    /// `chat_stream`'s reqwest `.chunk()` + newline-split parse loop.
+    /// Pull a model, following the server's NDJSON progress stream
+    /// (POST /api/pull with `stream: true`).
+    /// Each `{status,total,completed}` line drives `on_progress(completed, total)`.
+    /// A `{"status":"success"}` line resolves Ok, and an `error` resolves Err.
+    ///
+    /// A stream cut before either sends the pull again.
+    /// The server keeps a download going when its client leaves, and the new pull joins it.
+    /// A pull that brings no new progress ends with its error.
+    /// The idle timeout of the stream client bounds a silence, not the length of the pull.
     pub async fn pull_model_stream(
         &self,
         model_name: &str,
         source: &str,
         mut on_progress: impl FnMut(u64, u64),
     ) -> Result<(), ClientError> {
+        let mut seen = PullSeen::default();
+        loop {
+            let before = seen.clone();
+            match self
+                .pull_once(model_name, source, &mut seen, &mut on_progress)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(PullStop::Failed(e)) => return Err(e),
+                Err(PullStop::Cut(e)) if seen.advanced_from(&before) => {
+                    warn!("pull of {} cut ({}), joining it again", model_name, e);
+                }
+                Err(PullStop::Cut(e)) => return Err(e),
+            }
+        }
+    }
+
+    /// Send the pull of `model_name` once and follow its frames until it ends.
+    async fn pull_once(
+        &self,
+        model_name: &str,
+        source: &str,
+        seen: &mut PullSeen,
+        on_progress: &mut impl FnMut(u64, u64),
+    ) -> Result<(), PullStop> {
         let url = format!("{}/api/pull", self.base_url);
         info!(
             "POST {} stream (model={}, source={})",
@@ -346,63 +355,49 @@ impl Client {
         request.source = source.to_string();
         request.stream = true;
         let mut response = self
-            .http_client
+            .stream_client
             .post(&url)
             .json(&request)
-            .timeout(Duration::from_secs(6 * 3600))
             .send()
-            .await?;
+            .await
+            .map_err(|e| PullStop::Cut(ClientError::from(e)))?;
         if !response.status().is_success() {
             let status = response.status();
             let text = response.text().await.unwrap_or_default();
-            return Err(ClientError::Http(format!(
+            return Err(PullStop::Failed(ClientError::Http(format!(
                 "Pull failed with status {}: {}",
                 status, text
-            )));
+            ))));
         }
-
-        let mut line_buf = String::new();
+        let mut line_buf = Vec::new();
         loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    line_buf.push_str(&String::from_utf8_lossy(&chunk));
-                    while let Some(pos) = line_buf.find('\n') {
-                        let line: String = line_buf[..pos].trim().to_string();
-                        line_buf.drain(..=pos);
-                        if line.is_empty() {
-                            continue;
-                        }
-                        let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) else {
-                            continue;
-                        };
-                        match val.get("status").and_then(|v| v.as_str()) {
-                            Some("error") => {
-                                let msg = val
-                                    .get("error")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("pull failed");
-                                return Err(ClientError::Http(msg.to_string()));
-                            }
-                            Some("success") => return Ok(()),
-                            _ => {
-                                if let (Some(c), Some(t)) = (
-                                    val.get("completed").and_then(serde_json::Value::as_u64),
-                                    val.get("total").and_then(serde_json::Value::as_u64),
-                                ) {
-                                    on_progress(c, t);
-                                }
-                            }
-                        }
-                    }
+            let chunk = match response.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => {
+                    return Err(PullStop::Cut(ClientError::Request(
+                        "the pull stream ended before success".to_string(),
+                    )))
                 }
-                Ok(None) => break,
-                Err(e) => return Err(ClientError::Request(e.to_string())),
+                Err(e) => return Err(PullStop::Cut(ClientError::Request(e.to_string()))),
+            };
+            line_buf.extend_from_slice(&chunk);
+            while let Some(pos) = line_buf.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = line_buf.drain(..=pos).collect();
+                let Ok(frame) = serde_json::from_slice::<OllamaPullResponse>(&line) else {
+                    continue;
+                };
+                if let Some(e) = frame.error {
+                    return Err(PullStop::Failed(ClientError::Http(e)));
+                }
+                if frame.status == "success" {
+                    return Ok(());
+                }
+                seen.take(&frame);
+                if let (Some(c), Some(t)) = (frame.completed, frame.total) {
+                    on_progress(c, t);
+                }
             }
         }
-        // Stream closed without an explicit terminal line — treat a clean
-        // EOF as success (the download completed; the server just didn't
-        // emit a final marker).
-        Ok(())
     }
 
     /// Delete a model (DELETE /api/delete)
@@ -1111,6 +1106,41 @@ impl From<reqwest::Error> for ClientError {
     }
 }
 
+/// Why one request of a pull stopped before `success`.
+enum PullStop {
+    /// The server refused the pull or said it failed.
+    Failed(ClientError),
+    /// The stream stopped before the server said how the pull ended.
+    Cut(ClientError),
+}
+
+/// What the frames of a pull have shown so far.
+#[derive(Clone, Default)]
+struct PullSeen {
+    /// The status of the last frame.
+    status: String,
+    /// How many times the status has changed.
+    statuses: usize,
+    /// The most bytes a frame has said are done.
+    completed: u64,
+}
+
+impl PullSeen {
+    /// Note the status and the bytes of `frame`.
+    fn take(&mut self, frame: &OllamaPullResponse) {
+        if frame.status != self.status {
+            self.status = frame.status.clone();
+            self.statuses += 1;
+        }
+        self.completed = self.completed.max(frame.completed.unwrap_or(0));
+    }
+
+    /// Whether a status or a byte has come since `before`.
+    fn advanced_from(&self, before: &PullSeen) -> bool {
+        self.statuses > before.statuses || self.completed > before.completed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1165,6 +1195,116 @@ mod tests {
         assert_eq!(plan["estimated_seconds"], 12.5);
         let request_line = server.join().expect("server thread");
         assert_eq!(request_line, "POST /api/video/plan HTTP/1.1");
+    }
+
+    /// A server on a free port that answers its connections in turn, each with its script,
+    /// and hangs up after each.
+    /// It gives back its address and the request line of each request it read.
+    fn serve_each(scripts: Vec<Vec<&'static str>>) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for script in scripts {
+                let Ok((mut conn, _)) = listener.accept() else {
+                    return;
+                };
+                // The head, then the body its length names.
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = conn.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&got).to_ascii_lowercase();
+                    if let Some(at) = text.find("\r\n\r\n") {
+                        let len = text
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if got.len() >= at + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let _ = tx.send(String::from_utf8_lossy(&got).to_string());
+                for piece in script {
+                    let _ = conn.write_all(piece.as_bytes());
+                }
+                let _ = conn.flush();
+            }
+        });
+        (base, rx)
+    }
+
+    const PULL_HEAD: &str =
+        "HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\nconnection: close\r\n\r\n";
+
+    /// A pull whose stream is cut is sent again, and the second one joins the download.
+    /// The progress of both reaches the caller, and the pull ends at `success`.
+    #[test]
+    fn a_cut_pull_is_sent_again_and_ends_at_success() {
+        let (base, requests) = serve_each(vec![
+            vec![
+                PULL_HEAD,
+                "{\"status\":\"downloading\",\"total\":100,\"completed\":10}\n",
+            ],
+            vec![
+                PULL_HEAD,
+                "{\"status\":\"downloading\",\"total\":100,\"completed\":60}\n",
+                "{\"status\":\"success\"}\n",
+            ],
+        ]);
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        let mut shown = Vec::new();
+        rt.block_on(
+            Client::new(&base).pull_model_stream("m:1b", "ollama", |c, t| shown.push((c, t))),
+        )
+        .expect("the second pull ends at success");
+        assert_eq!(shown, [(10, 100), (60, 100)]);
+        let sent: Vec<String> = requests.try_iter().collect();
+        assert_eq!(sent.len(), 2);
+        assert!(sent
+            .iter()
+            .all(|r| r.starts_with("POST /api/pull") && r.contains("\"m:1b\"")));
+    }
+
+    /// A pull the server says failed ends with its error, and is not sent again.
+    /// A pull cut again without new progress ends with the cut.
+    #[test]
+    fn a_failed_or_stalled_pull_ends() {
+        let (base, requests) = serve_each(vec![
+            vec![
+                PULL_HEAD,
+                "{\"status\":\"error\",\"error\":\"no such model\"}\n",
+            ],
+            vec![
+                PULL_HEAD,
+                "{\"status\":\"downloading\",\"total\":100,\"completed\":10}\n",
+            ],
+            vec![
+                PULL_HEAD,
+                "{\"status\":\"downloading\",\"total\":100,\"completed\":10}\n",
+            ],
+        ]);
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        let client = Client::new(&base);
+        let e = rt
+            .block_on(client.pull_model_stream("m", "ollama", |_, _| {}))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("no such model"), "{e}");
+        assert_eq!(requests.try_iter().count(), 1);
+        let e = rt
+            .block_on(client.pull_model_stream("m", "ollama", |_, _| {}))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("ended before success"), "{e}");
+        assert_eq!(requests.try_iter().count(), 2);
     }
 
     /// A blank key must be treated as absent, not sent as `Bearer `.
