@@ -2937,19 +2937,18 @@ fn open_with_system(name: &str, bytes: &[u8]) -> Result<(), String> {
                 SW_SHOWNORMAL,
             )
         } as isize;
-        return if rc > 32 {
+        if rc > 32 {
             Ok(())
         } else {
             Err(format!(
                 "could not open {}: shell error {rc}",
                 path.display()
             ))
-        };
+        }
     }
 
     // Everything else spawns the platform's opener. Gated on NOT-windows as a whole:
-    // the branch above returns, so leaving this reachable on Windows only produced a
-    // dead loop over a binding that no longer exists there.
+    // the branch above is the value of the function on Windows.
     #[cfg(not(target_os = "windows"))]
     {
         #[cfg(target_os = "macos")]
