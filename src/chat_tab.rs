@@ -1749,7 +1749,7 @@ fn render_message(
                         let bytes = base64::engine::general_purpose::STANDARD
                             .decode(wav_b64)
                             .unwrap_or_default();
-                        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                        let ts = jiff::Zoned::now().strftime("%Y%m%d_%H%M%S").to_string();
                         let default_name = format!("tts_{ts}.wav");
                         spawn_save(
                             ui.ctx().clone(),

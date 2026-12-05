@@ -2465,7 +2465,7 @@ fn render_results(
             if let Some(i) = edit_idx {
                 if let Some(b64) = media.result_images.get(i) {
                     let bytes = decode_b64(b64);
-                    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                    let ts = jiff::Zoned::now().strftime("%Y%m%d_%H%M%S").to_string();
                     media.image_edit.source = Some((format!("result_{ts}.png"), bytes));
                     media.kind = MediaKind::ImageEdit;
                 }
@@ -2473,7 +2473,7 @@ fn render_results(
             if let Some(i) = save_idx {
                 if let Some(b64) = media.result_images.get(i) {
                     let bytes = decode_b64(b64);
-                    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                    let ts = jiff::Zoned::now().strftime("%Y%m%d_%H%M%S").to_string();
                     crate::dialog::spawn_save(
                         ui.ctx().clone(),
                         media.pending_dialog.clone(),
@@ -2556,7 +2556,7 @@ fn render_results(
                     }
                     if crate::dialog::save_button(ui, &media.dialog_in_flight, "Save").clicked() {
                         let bytes = decode_b64(&media.result_audios[i]);
-                        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                        let ts = jiff::Zoned::now().strftime("%Y%m%d_%H%M%S").to_string();
                         let default_name =
                             crate::modality::output_filename("audio", &ts.to_string(), i, "wav");
                         crate::dialog::spawn_save(
@@ -2891,7 +2891,7 @@ fn open_with_system(name: &str, bytes: &[u8]) -> Result<(), String> {
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("bin");
-    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S_%3f");
+    let ts = jiff::Zoned::now().strftime("%Y%m%d_%H%M%S_%3f").to_string();
     let path = std::env::temp_dir().join(format!("llmgui_media_{ts}.{ext}"));
     std::fs::write(&path, bytes).map_err(|e| format!("temp write: {e}"))?;
 

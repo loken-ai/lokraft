@@ -2,7 +2,7 @@
 //! two timestamp shapes used across the GUI.
 //!
 //! Before this module each call site repeated
-//! `chrono::Local::now().format("%H:%M").to_string()` inline (6 sites
+//! `jiff::Zoned::now().strftime("%H:%M").to_string()` inline (6 sites
 //! in app.rs for chat messages, 13 sites for CLI command output). One
 //! drive-by typo (e.g. `%H:%m`) would have produced a confusing single-
 //! site formatting drift; pinning the strings here means any future
@@ -18,12 +18,12 @@
 
 /// Current local time formatted as `HH:MM` for chat message bubbles.
 pub fn chat_now() -> String {
-    chrono::Local::now().format("%H:%M").to_string()
+    jiff::Zoned::now().strftime("%H:%M").to_string()
 }
 
 /// Current local time formatted as `HH:MM:SS` for CLI output entries.
 pub fn cli_now() -> String {
-    chrono::Local::now().format("%H:%M:%S").to_string()
+    jiff::Zoned::now().strftime("%H:%M:%S").to_string()
 }
 
 #[cfg(test)]
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn chat_now_and_cli_now_share_hh_mm_prefix() {
         // The first 5 chars must agree (within a clock tick) — both
-        // come from the same chrono::Local::now() format spec. Drift
+        // come from the same jiff::Zoned::now() format spec. Drift
         // here would indicate one drifted to UTC accidentally.
         // We allow a small window for the two calls to land in
         // different minutes.

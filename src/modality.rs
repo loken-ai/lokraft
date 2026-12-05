@@ -302,7 +302,7 @@ pub(crate) fn output_filename(kind: &str, stamp: &str, index: usize, ext: &str) 
 /// The stamp [`output_filename`] takes: local time, sortable, no separators that a file
 /// dialog or a shell would argue about.
 pub(crate) fn output_stamp() -> String {
-    chrono::Local::now().format("%Y%m%d_%H%M%S").to_string()
+    jiff::Zoned::now().strftime("%Y%m%d_%H%M%S").to_string()
 }
 
 /// Hard cap on chat-tab attachment file size. Mirrors the server-side

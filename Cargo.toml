@@ -37,7 +37,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "0.2.39", default-features = false, features = ["std", "tz-system"] }
 clap = { version = "4.5", features = ["derive"] }
 thiserror = "2.0"
 # Names a render before it starts, so Cancel can address it.

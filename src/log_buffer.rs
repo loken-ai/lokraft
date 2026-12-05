@@ -80,7 +80,7 @@ pub struct LogEntry {
 impl LogEntry {
     /// Create a new log entry
     pub fn new(level: LogLevel, target: String, message: String) -> Self {
-        let timestamp = chrono::Local::now().format("%H:%M:%S%.3f").to_string();
+        let timestamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
         Self {
             timestamp,
             level,
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn log_entry_new_emits_hh_mm_ss_milli_timestamp() {
-        // LogEntry::new builds the timestamp via chrono with format
+        // LogEntry::new builds the timestamp via jiff with format
         // \"%H:%M:%S%.3f\" — that's HH:MM:SS.mmm = 12 chars.
         // Server-Log tab right-aligns to this width; a future widen
         // would shift the rendered table columns. Pin the format.
